@@ -38,7 +38,7 @@ jobs:
           FNPACK_VERSION: "1.2.1"
         run: |
           FNPACK_BIN="fnpack-${FNPACK_VERSION}-linux-amd64"
-          curl -fsSL -o /usr/local/bin/fnpack "https://static2.fnnas.com/fnpack/${FNPACK_BIN}"
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --retry-connrefused -o /usr/local/bin/fnpack "https://static2.fnnas.com/fnpack/${FNPACK_BIN}"
           chmod +x /usr/local/bin/fnpack
           fnpack --help | head -3
 
