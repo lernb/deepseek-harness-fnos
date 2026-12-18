@@ -136,11 +136,11 @@ jobs:
           else
             FNPACK_BIN="fnpack-${FNPACK_VERSION}-linux-amd64"
           fi
-          curl -fsSL -o /usr/local/bin/fnpack "https://static2.fnnas.com/fnpack/${FNPACK_BIN}"
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --retry-connrefused -o /usr/local/bin/fnpack "https://static2.fnnas.com/fnpack/${FNPACK_BIN}"
           chmod +x /usr/local/bin/fnpack
           # 支持环境变量覆盖 (用户可传自建 fnpack URL)
           if [ -n "${{ secrets.FNPACK_URL }}" ]; then
-            curl -fsSL -o /usr/local/bin/fnpack "${{ secrets.FNPACK_URL }}"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --retry-connrefused -o /usr/local/bin/fnpack "${{ secrets.FNPACK_URL }}"
             chmod +x /usr/local/bin/fnpack
           fi
           fnpack --help | head -3
@@ -228,15 +228,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.release_tag }}
         run: |
-          VERSION="${TAG#v}"
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-                 --title "$TAG" \
-                 --generate-notes
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            "dsh-${VERSION}-${{ inputs.arch }}.fpk" \
-            "dsh-${VERSION}-iframe-${{ inputs.arch }}.fpk" \
-            "${{ env.DASH_FPK }}"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
+              || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1
+          fi
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              "$FPK_URL" \
+              "$FPK_IFRAME" \
+              "${{ env.DASH_FPK }}"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Release upload attempt $attempt failed, retrying in 5s..."
+            sleep 5
+          done
           # 门禁: 正式 notes 发布后 body 必须带 Full Changelog (compare 链接) --
           # 历史上手写 notes 覆盖 generate-notes 占位时曾把它丢掉 (全部 release 补过一轮)
           BODY="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')"
